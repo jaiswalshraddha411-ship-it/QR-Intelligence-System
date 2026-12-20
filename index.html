@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR Intelligence System</title>
+<style>
+:root{color-scheme:dark;--bg:#08111f;--panel:#111f33;--panel2:#0b1728;--line:#263b56;--text:#e8f0fb;--muted:#9db0c8;--blue:#38bdf8}
+*{box-sizing:border-box}body{margin:0;padding:32px 16px;font-family:Segoe UI,Arial,sans-serif;background:radial-gradient(circle at top,#142c48,var(--bg) 55%);color:var(--text)}
+.container{max-width:900px;margin:auto}.hero{text-align:center;margin-bottom:26px}.hero h1{margin:0 0 8px;color:var(--blue);font-size:clamp(26px,4vw,38px)}.hero p{color:var(--muted);margin:0}
+.panel{background:rgba(17,31,51,.96);border:1px solid var(--line);border-radius:14px;padding:22px;margin:16px 0;box-shadow:0 12px 30px #0003}
+h2{font-size:18px;margin:0 0 14px}.hint{color:var(--muted);font-size:13px;margin:8px 0 0}
+label{display:block;font-weight:600;margin-bottom:8px}input[type=text],input[type=file]{width:100%;padding:12px;border:1px solid #3a526f;border-radius:8px;background:var(--panel2);color:var(--text);margin-bottom:12px}
+button{border:0;border-radius:8px;background:#0284c7;color:white;padding:12px 16px;font-weight:700;cursor:pointer;width:100%;font-size:15px}button:hover{background:#0369a1}button:disabled{opacity:.6;cursor:wait}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}.report{display:none}.summary{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0 18px}.metric{background:var(--panel2);border:1px solid var(--line);padding:12px 16px;border-radius:9px;min-width:150px}.metric small{display:block;color:var(--muted);margin-bottom:5px}.metric strong{font-size:20px}
+.result{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:16px;margin:12px 0}.risk{display:inline-block;padding:5px 10px;border-radius:6px;font-weight:800;font-size:12px}.LOW{background:#064e3b;color:#a7f3d0}.MEDIUM{background:#713f12;color:#fde68a}.HIGH{background:#7f1d1d;color:#fecaca}.CRITICAL{background:#581c87;color:#e9d5ff}
+.result p{overflow-wrap:anywhere;line-height:1.5}.result ul{padding-left:22px;color:#c8d7e8}.result li{margin:6px 0}.payload{background:#14243a;padding:10px;border-radius:7px;overflow-wrap:anywhere;font-family:Consolas,monospace;font-size:13px}.notice{font-size:12px;color:#9db0c8;border-top:1px solid var(--line);padding-top:12px;margin-top:14px}.error{color:#fca5a5}.success{color:#86efac}
+@media(max-width:600px){.actions{grid-template-columns:1fr}.panel{padding:17px}}
+</style>
+</head>
+<body>
+<div class="container">
+<header class="hero">
+<h1>🛡️ QR Intelligence System</h1>
+<p>Decode QR codes and inspect URLs, UPI payment details, and text payloads.</p>
+</header>
+
+<section class="panel">
+<h2>Analyze text, URL, or UPI payload</h2>
+<label for="rawText">Paste decoded content</label>
+<input type="text" id="rawText" placeholder="https://example.com or upi://pay?pa=merchant@upi&am=500">
+<button id="textButton" onclick="analyzeText()">Analyze Text</button>
+<p class="hint">Use this option when you already have the content of a QR code.</p>
+</section>
+
+<section class="panel">
+<h2>Upload a QR code image</h2>
+<label for="imageFile">Select image (PNG, JPG, WEBP, BMP; max 5 MB)</label>
+<input type="file" id="imageFile" accept=".png,.jpg,.jpeg,.webp,.bmp,image/*">
+<button id="imageButton" onclick="analyzeImage()">Upload & Analyze QR</button>
+<p class="hint">For best results, upload a clear, well-lit image with the complete QR code visible.</p>
+</section>
+
+<section class="panel report" id="resultsSection" aria-live="polite">
+<h2>Threat intelligence report</h2>
+<div id="reportContent"></div>
+</section>
+</div>
+<script>
+const section = document.getElementById('resultsSection');
+const content = document.getElementById('reportContent');
+
+function addText(parent, tag, text, className='') {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+function displayResults(data) {
+  section.style.display = 'block';
+  content.replaceChildren();
+  if (!data.success) {
+    addText(content, 'p', 'Error: ' + (data.error || 'Unknown error'), 'error');
+    return;
+  }
+  const summary = document.createElement('div');
+  summary.className = 'summary';
+  const metrics = [
+    ['QR codes detected', data.total_qrs_detected],
+    ['Overall risk', data.overall_risk_level || data.qr_results[0].risk_level],
+    ['Highest score', (data.overall_threat_score ?? data.qr_results[0].threat_score) + '/100']
+  ];
+  metrics.forEach(([label, value]) => {
+    const box = document.createElement('div'); box.className = 'metric';
+    addText(box, 'small', label); addText(box, 'strong', String(value));
+    summary.appendChild(box);
+  });
+  content.appendChild(summary);
+
+  data.qr_results.forEach((res, index) => {
+    const card = document.createElement('article'); card.className = 'result';
+    addText(card, 'span', res.risk_level + ' RISK · ' + res.threat_score + '/100', 'risk ' + res.risk_level);
+    addText(card, 'h3', 'QR #' + (index + 1) + ' — ' + res.content_type.toUpperCase());
+    addText(card, 'p', 'Decoded content:');
+    addText(card, 'div', res.decoded_content, 'payload');
+    addText(card, 'p', 'Risk indicators:');
+    const list = document.createElement('ul');
+    (res.indicators || []).forEach(item => addText(list, 'li', item));
+    card.appendChild(list);
+    if (res.url_analysis && res.url_analysis.success) {
+      addText(card, 'p', 'Destination domain: ' + res.url_analysis.domain);
+      addText(card, 'p', 'Protocol: ' + res.url_analysis.scheme.toUpperCase());
+    }
+    if (res.payment) {
+      addText(card, 'p', 'Payee name: ' + (res.payment.payee_name || 'Not provided'));
+      addText(card, 'p', 'Payee address: ' + (res.payment.payee_address || 'Not provided'));
+      addText(card, 'p', 'Amount: ' + (res.payment.amount || 'Not specified') + ' ' + (res.payment.currency || 'INR'));
+    }
+    addText(card, 'p', res.disclaimer, 'notice');
+    content.appendChild(card);
+  });
+}
+async function sendRequest(url, options, buttonId) {
+  const button = document.getElementById(buttonId);
+  button.disabled = true; button.textContent = 'Analyzing...';
+  try {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    displayResults(data);
+  } catch (error) {
+    displayResults({success:false, error:'Could not connect to the local server. Make sure app.py is running.'});
+  } finally {
+    button.disabled = false;
+    button.textContent = buttonId === 'textButton' ? 'Analyze Text' : 'Upload & Analyze QR';
+  }
+}
+function analyzeText() {
+  const raw = document.getElementById('rawText').value.trim();
+  if (!raw) { displayResults({success:false,error:'Please enter text or a URL/UPI payload.'}); return; }
+  sendRequest('/api/analyze-qr', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw_text:raw})}, 'textButton');
+}
+function analyzeImage() {
+  const file = document.getElementById('imageFile').files[0];
+  if (!file) { displayResults({success:false,error:'Please select an image file.'}); return; }
+  const form = new FormData(); form.append('image_file', file);
+  sendRequest('/api/analyze-qr', {method:'POST',body:form}, 'imageButton');
+}
+document.getElementById('rawText').addEventListener('keydown', e => { if(e.key === 'Enter') analyzeText(); });
+</script>
+</body>
+</html>
